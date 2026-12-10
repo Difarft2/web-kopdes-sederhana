@@ -1,0 +1,48 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      # Default hanya dapat diakses dari host/VPS (cocok di belakang reverse proxy).
+      # Ubah APP_BIND=0.0.0.0 jika memang ingin membuka port langsung ke jaringan.
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:80"
+    environment:
+      DB_HOST: db
+      DB_NAME: ${DB_NAME:-kopdes}
+      DB_USER: ${DB_USER:-kopdes}
+      DB_PASS: ${DB_PASS:?Isi DB_PASS di file .env.docker}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - kopdes
+
+  db:
+    image: mariadb:10.11
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: ${DB_NAME:-kopdes}
+      MARIADB_USER: ${DB_USER:-kopdes}
+      MARIADB_PASSWORD: ${DB_PASS:?Isi DB_PASS di file .env.docker}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Isi DB_ROOT_PASSWORD di file .env.docker}
+    volumes:
+      - kopdes_data:/var/lib/mysql
+      # Skrip ini dijalankan otomatis HANYA saat volume database masih kosong.
+      - ./kopdes.sql:/docker-entrypoint-initdb.d/01-kopdes.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - kopdes
+
+volumes:
+  kopdes_data:
+
+networks:
+  kopdes:
+    driver: bridge
